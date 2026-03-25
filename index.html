@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>行事曆小幫手</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',sans-serif;background:linear-gradient(135deg,#667eea,#764ba2);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+.card{background:white;border-radius:20px;padding:32px;width:100%;max-width:480px;box-shadow:0 20px 60px rgba(0,0,0,.2)}
+h1{text-align:center;color:#4a4a8a;font-size:1.6rem;margin-bottom:4px}
+.sub{text-align:center;color:#999;font-size:.9rem;margin-bottom:24px}
+label{display:block;font-size:.85rem;font-weight:600;color:#555;margin-bottom:4px;margin-top:14px}
+input,textarea{width:100%;padding:10px 12px;border:1.5px solid #ddd;border-radius:10px;font-size:.95rem;outline:none}
+input:focus,textarea:focus{border-color:#764ba2}
+.row{display:flex;gap:10px}
+.row>div{flex:1}
+textarea{resize:none;height:70px}
+button{width:100%;margin-top:20px;padding:14px;background:linear-gradient(135deg,#667eea,#764ba2);color:white;border:none;border-radius:12px;font-size:1rem;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+#status{margin-top:14px;padding:12px;border-radius:10px;font-size:.9rem;text-align:center;display:none}
+.ok{background:#e8f5e9;color:#2e7d32}
+.err{background:#fce4ec;color:#c62828}
+#loginBtn{margin-top:0;margin-bottom:16px;background:white;color:#764ba2;border:2px solid #764ba2}
+#userInfo{text-align:center;font-size:.85rem;color:#888;margin-bottom:10px;display:none}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>📅 行事曆小幫手</h1>
+<p class="sub">輸入行程，直接加入 Google 日曆</p>
+<button id="loginBtn" onclick="signIn()">🔐 登入 Google 帳號</button>
+<div id="userInfo"></div>
+<label>📝 行程標題 *</label>
+<input id="title" type="text" placeholder="例：找徐老師、取蛋糕">
+<div class="row">
+<div><label>📆 日期 *</label><input id="date" type="date"></div>
+<div><label>⏰ 開始</label><input id="startTime" type="time"></div>
+<div><label>🔚 結束</label><input id="endTime" type="time"></div>
+</div>
+<label>📍 地點</label>
+<input id="location" type="text" placeholder="選填">
+<label>📋 備註</label>
+<textarea id="note" placeholder="選填"></textarea>
+<button id="addBtn" onclick="addEvent()" disabled>➕ 新增到 Google 日曆</button>
+<div id="status"></div>
+</div>
+<script>
+const CLIENT_ID='988670942256-a5p67u6q1ehnsdr1ekapl59hbtpvlheu.apps.googleusercontent.com';
+const SCOPES='https://www.googleapis.com/auth/calendar.events';
+let accessToken=null;
+document.getElementById('date').value=new Date().toISOString().split('T')[0];
+document.getElementById('startTime').value='09:00';
+document.getElementById('endTime').value='10:00';
+function signIn(){
+  const client=google.accounts.oauth2.initTokenClient({
+    client_id:CLIENT_ID,scope:SCOPES,
+    callback:(resp)=>{
+      if(resp.error){showStatus('登入失敗：'+resp.error,false);return}
+      accessToken=resp.access_token;
+      fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+accessToken}})
+      .then(r=>r.json()).then(u=>{
+        document.getElementById('userInfo').style.display='block';
+        document.getElementById('userInfo').textContent='已登入：'+(u.name||u.email);
+        document.getElementById('loginBtn').textContent='✅ 已登入（點此切換帳號）';
+        document.getElementById('addBtn').disabled=false;
+      });
+    }
+  });
+  client.requestAccessToken();
+}
+async function addEvent(){
+  const title=document.getElementById('title').value.trim();
+  const date=document.getElementById('date').value;
+  const st=document.getElementById('startTime').value;
+  const et=document.getElementById('endTime').value||st.split(':').map((v,i)=>i===0?String(+v+1).padStart(2,'0'):v).join(':');
+  if(!title||!date||!st){showStatus('請填寫標題、日期和開始時間！',false);return}
+  if(!accessToken){showStatus('請先登入 Google 帳號！',false);return}
+  const event={summary:title,location:document.getElementById('location').value,description:document.getElementById('note').value,
+    start:{dateTime:date+'T'+st+':00',timeZone:'Asia/Taipei'},
+    end:{dateTime:date+'T'+et+':00',timeZone:'Asia/Taipei'}};
+  document.getElementById('addBtn').disabled=true;
+  document.getElementById('addBtn').textContent='新增中...';
+  try{
+    const res=await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events',{
+      method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
+      body:JSON.stringify(event)});
+    const data=await res.json();
+    if(data.id){
+      showStatus('✅ 行程「'+title+'」已成功新增！',true);
+      document.getElementById('title').value='';
+      document.getElementById('note').value='';
+      document.getElementById('location').value='';
+    }else{showStatus('新增失敗：'+(data.error?.message||'未知錯誤'),false)}
+  }catch(e){showStatus('錯誤：'+e.message,false)}
+  document.getElementById('addBtn').disabled=false;
+  document.getElementById('addBtn').textContent='➕ 新增到 Google 日曆';
+}
+function showStatus(msg,ok){
+  const el=document.getElementById('status');
+  el.textContent=msg;el.className=ok?'ok':'err';el.style.display='block';
+  setTimeout(()=>el.style.display='none',5000);
+}
+</script>
+</body>
+</html>
